@@ -236,6 +236,11 @@ Used for maintaining the `Organization` records.
   }
   ```
 - **Response Body:** `Department` object.
+- Send `null` for `description`, `directorEmail` or `contactPhone` to clear it. Renaming a department also updates the deliverables assigned to it.
+
+### `DELETE /departments/:id`
+- Admin only. Also deletes the department's monthly performance records; deliverables keep its name.
+- **Response:** `204 No Content`
 
 ---
 

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { OrganizationService } from './organization.service';
+import { OrganizationStartupService } from './organization-startup.service';
 import { OrganizationController } from './organization.controller';
 import { DepartmentsController } from './departments.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -19,7 +20,7 @@ import { Deliverable } from './entities/deliverable.entity';
       ]
     )
   ],
-  providers: [OrganizationService],
+  providers: [OrganizationService, OrganizationStartupService],
   controllers: [OrganizationController, DepartmentsController]
 })
 export class OrganizationModule {}  

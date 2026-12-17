@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, HttpCode, HttpStatus, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, HttpCode, HttpStatus, ParseUUIDPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBody, ApiParam } from '@nestjs/swagger';
 import { OrganizationService } from './organization.service';
 import { CreateDepartmentDto } from './DTO/create-department.dto';
@@ -61,5 +61,16 @@ export class DepartmentsController {
     @Body() updateDepartmentDto: UpdateDepartmentDto,
   ): Promise<Department> {
     return this.organizationService.updateDepartment(id, updateDepartmentDto);
+  }
+
+  @Roles(Role.admin)
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete a department and its monthly performance records' })
+  @ApiParam({ name: 'id', description: 'UUID of the department to delete' })
+  @ApiResponse({ status: 204, description: 'Department deleted.' })
+  @ApiResponse({ status: 404, description: 'Department not found.' })
+  removeDepartment(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.organizationService.removeDepartment(id);
   }
 }

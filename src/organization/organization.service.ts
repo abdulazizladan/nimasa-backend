@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, UpdateResult } from 'typeorm';
 import { Organization } from './entities/organization.entity';
@@ -7,6 +7,7 @@ import { CreateOrganizationDto } from './DTO/create-organization.dto';
 import { CreateDepartmentDto } from './DTO/create-department.dto';
 import { UpdateOrganizationDto } from './DTO/update-organization.dto';
 import { UpdateDepartmentDto } from './DTO/update-department.dto';
+import { StrategicDeliverable } from '../deliverables/entities/strategic-deliverable.entity';
 import { PriorityArea } from './entities/priority-area.entity';
 
 @Injectable()
@@ -33,6 +34,14 @@ export class OrganizationService {
     return organization;
   }
 
+  /** Department codes are unique; says so plainly instead of failing with a database error. */
+  private async assertCodeIsFree(code: string, exceptId?: string): Promise<void> {
+    const existing = await this.departmentRepository.findOne({ where: { code } });
+    if (existing && existing.id !== exceptId) {
+      throw new BadRequestException(`Department code "${code}" is already used by ${existing.name}.`);
+    }
+  }
+
   /**
    * Creates a new department and links it to an existing organization.
    * @param createDepartmentDto Data to create the department.
@@ -43,6 +52,7 @@ export class OrganizationService {
 
     // 1. Validate that the parent organization exists
     const organization = await this.findOrganization(organizationCode);
+    await this.assertCodeIsFree(departmentData.code);
 
     // 2. Create the department entity and attach the organization object
     const newDepartment = this.departmentRepository.create({
@@ -157,35 +167,39 @@ export class OrganizationService {
     return department;
   }
 
+  /**
+   * Updates a department. Optional fields sent as null are cleared; fields left out are unchanged.
+   * Deliverables store their responsible department by name, so a rename is applied to them too.
+   */
   async updateDepartment(id: string, updateDepartmentDto: UpdateDepartmentDto): Promise<Department> {
     const { organizationCode, ...departmentData } = updateDepartmentDto;
-    // FIX: Initialize the variable to null to prevent "Variable 'organization' is used before being assigned"
-    let organization: Organization | null = null; 
+    const current = await this.findOneDepartment(id);
+    const organization = organizationCode ? await this.findOrganization(organizationCode) : null;
+    if (departmentData.code) await this.assertCodeIsFree(departmentData.code, id);
 
-    // 1. If organizationCode is being updated, validate the new parent organization
-    if (organizationCode) {
-      organization = await this.findOrganization(organizationCode);
-    }
-    
-    // 2. Attempt the update
-    const updatePayload = {
-        ...departmentData,
-        // Pass the organization object if it was found (organization is not null)
-        ...(organization && { organization })
-    };
+    await this.departmentRepository.manager.transaction(async (manager) => {
+      await manager.update(Department, { id }, { ...departmentData, ...(organization && { organization }) });
 
-    const updateResult: UpdateResult = await this.departmentRepository.update(
-      { id },
-      updatePayload,
-    );
+      const newName = departmentData.name;
+      if (newName && newName !== current.name) {
+        await manager
+          .createQueryBuilder()
+          .update(StrategicDeliverable)
+          .set({ responsibleDepartment: newName })
+          .where('LOWER(TRIM(responsibleDepartment)) = LOWER(TRIM(:oldName))', { oldName: current.name })
+          .execute();
+      }
+    });
 
-    // 3. Check the result
-    if (updateResult.affected === 0) {
+    return this.findOneDepartment(id);
+  }
+
+  /** Deletes a department (its monthly performance records go with it). Deliverables keep its name. */
+  async removeDepartment(id: string): Promise<void> {
+    const result = await this.departmentRepository.delete({ id });
+    if (result.affected === 0) {
       throw new NotFoundException(`Department with ID "${id}" not found.`);
     }
-
-    // 4. Fetch and return the fully updated department entity
-    return this.findOneDepartment(id);
   }
 
     /**
